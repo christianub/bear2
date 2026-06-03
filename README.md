@@ -20,7 +20,7 @@ requirements.txt     # Python dependencies
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-export INSTANT_GMP_CONFIG='{"f_number":"F001226","auth":{"api_user":"...","api_pass":"...","base_url":"..."}}'
+export INSTANT_GMP_CONFIG='{"auth":{"api_user":"...","api_pass":"...","base_url":"..."}}'
 python main.py
 ```
 
@@ -36,4 +36,4 @@ run(params)
 "
 ```
 
-Snowflake credentials are loaded from Prefect secret blocks (`prod-snowflake-role` or `hipa-snowflake-role`). Each block should be JSON with `account`, `user`, `password`, and `warehouse`.
+Snowflake credentials are loaded from Prefect secret blocks. `prod-snowflake-role` (or `hipa-snowflake-role`) should be JSON with `account`, `user`, and `warehouse`. The RSA private key PEM is loaded from `snowflake-pemkey` (raw PEM string, or JSON with `private_key` and optional `passphrase`).

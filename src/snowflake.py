@@ -13,10 +13,9 @@ from snowflake.connector.errors import ProgrammingError
 
 from src.credentials import format_api_name
 from src.errors import SkillException
-from src.secrets import SnowflakeAuth, resolve_secrets
+from src.secrets import get_snowflake_private_key, resolve_secrets, snowflake_connection_kwargs
 from src.upload_config import PY_SNOWFLAKE_DATATYPES_MAP, TableConfig, UploadConfig
 from src.util import (
-    MARRecord,
     clean_up,
     construct_insert_statement_tuple,
     construct_schema_dict,
@@ -55,46 +54,28 @@ def write_local_parquet(df: DFPandas | DFPolars, upload_config: UploadConfig) ->
     return file_name
 
 
-def resolve_db_name(is_hippa: bool, use_f_num_db: bool, f_number: str):
-    """
-    Returns the f_number in flow_params or the name of generic db for respective environment
-    """
-    if use_f_num_db:
-        return f_number
-    if is_hippa:
-        return "HIPPA_DATABASE"
-    return "API_SOLUTION_DATABASE"
-
-
 async def upload_to_snowflake(
     api: str,
-    f_number: str,
     table_config_map: dict[str, TableConfig],
-    use_f_num_db: bool,
+    db_name_override: str,
     schema_override: Optional[str] = None,
-    db_name_override: Optional[str] = None,
     table_name_lower_override: Optional[bool] = False,
     column_name_override: Optional[bool] = False,
 ):
     try:
         snowflake_auth = await resolve_secrets()
-        try:
-            database = db_name_override
-        except KeyError:
+        database = db_name_override
+        if not database:
             raise ValueError("Database name is required")
         schema = schema_override if schema_override else f"{api.lower()}"
 
-        with snowflake.connector.connect(
-            user=snowflake_auth.user,
-            password=snowflake_auth.password,
-            account=snowflake_auth.account,
-            warehouse=snowflake_auth.warehouse,
+        connect_kwargs = await snowflake_connection_kwargs(
+            snowflake_auth,
             database=database,
             schema=schema,
-            session_parameters={
-                "QUERY_TAG": f"{api.lower()}",
-            },
-        ) as conn:
+            session_parameters={"QUERY_TAG": f"{api.lower()}"},
+        )
+        with snowflake.connector.connect(**connect_kwargs) as conn:
             today = datetime.now()
             for table_name, config in table_config_map.items():
                 config.df = clean_column_names(config.df)
@@ -102,7 +83,6 @@ async def upload_to_snowflake(
                 upload_config = UploadConfig(
                     api_name=format_api_name(api),
                     table=table_name,
-                    f_number=f_number,
                     date_partition=f"year={today.year}/month={today.month}/day={today.day}",
                     merge_join_list=config.merge_join_list,
                     schema_name=schema,
@@ -146,14 +126,6 @@ async def upload_to_snowflake(
                     f"Inserted: {rows_inserted} | Updated: {rows_updated} rows into {table_name}"
                 )
 
-                mar_record = MARRecord(
-                    f_number=f_number,
-                    api=api,
-                    inserted_count=rows_inserted,
-                    updated_count=rows_updated,
-                    table_name=table_name,
-                )
-                await insert_mar_count_metadata(mar_record=mar_record)
                 clean_up(file_name)
 
     except ProgrammingError as e:
@@ -161,26 +133,20 @@ async def upload_to_snowflake(
             print(
                 f"Schema {upload_config.schema_name} is not provisioned - auto provisioning and retrying"
             )
-            with snowflake.connector.connect(
-                user=snowflake_auth.user,
-                password=snowflake_auth.password,
-                account=snowflake_auth.account,
-                warehouse=snowflake_auth.warehouse,
+            retry_kwargs = await snowflake_connection_kwargs(
+                snowflake_auth,
                 database=database,
                 schema=schema,
-                session_parameters={
-                    "QUERY_TAG": f"{api.lower()}_{f_number}",
-                },
-            ) as retry_conn:
+                session_parameters={"QUERY_TAG": f"{api.lower()}"},
+            )
+            with snowflake.connector.connect(**retry_kwargs) as retry_conn:
                 provision_schema(upload_config=upload_config, snowflake_conn=retry_conn)
 
             await upload_to_snowflake(
                 api=api,
-                f_number=f_number,
                 table_config_map=table_config_map,
-                use_f_num_db=use_f_num_db,
-                schema_override=schema_override,
                 db_name_override=db_name_override,
+                schema_override=schema_override,
                 table_name_lower_override=table_name_lower_override,
                 column_name_override=column_name_override,
             )
@@ -205,42 +171,16 @@ async def delete_rows_by_list_of_pkeys(
     return 0
 
 
-async def insert_mar_count_metadata(mar_record: MARRecord) -> None:
-    IS_HIPPA = False
-    snowflake_auth = await resolve_secrets(is_hippa=IS_HIPPA)
-
-    with snowflake.connector.connect(
-        user=snowflake_auth.user,
-        password=snowflake_auth.password,
-        account=snowflake_auth.account,
-        warehouse=snowflake_auth.warehouse,
-        database="METADATA_DB",
-        schema="API_INTEGRATIONS_ACTIVE_ROWS",
-        session_parameters={
-            "QUERY_TAG": "internal",
-        },
-    ) as mar_conn:
-        cursor = mar_conn.cursor()
-        sql, values = construct_insert_statement_tuple(
-            dict_or_model_instance=mar_record, table_name="API_MAR"
-        )  # type: ignore
-        cursor.execute(sql, values)
-
-
 async def insert_compute_usage_metrics(payload: dict):
     snowflake_auth = await resolve_secrets(is_hippa=False)
 
-    with snowflake.connector.connect(
-        user=snowflake_auth.user,
-        password=snowflake_auth.password,
-        account=snowflake_auth.account,
-        warehouse=snowflake_auth.warehouse,
+    connect_kwargs = await snowflake_connection_kwargs(
+        snowflake_auth,
         database="METADATA_DB",
         schema="API_INTEGRATIONS_ACTIVE_ROWS",
-        session_parameters={
-            "QUERY_TAG": "internal",
-        },
-    ) as mar_conn:
+        session_parameters={"QUERY_TAG": "internal"},
+    )
+    with snowflake.connector.connect(**connect_kwargs) as mar_conn:
         cursor = mar_conn.cursor()
         sql, values = construct_insert_statement_tuple(
             dict_or_model_instance=payload, table_name="API_COMPUTE_USAGE"
@@ -251,17 +191,13 @@ async def insert_compute_usage_metrics(payload: dict):
 async def insert_prefect_metrics(payload: dict):
     snowflake_auth = await resolve_secrets(is_hippa=False)
 
-    with snowflake.connector.connect(
-        user=snowflake_auth.user,
-        password=snowflake_auth.password,
-        account=snowflake_auth.account,
-        warehouse=snowflake_auth.warehouse,
+    connect_kwargs = await snowflake_connection_kwargs(
+        snowflake_auth,
         database="METADATA_DB",
         schema="API_INTEGRATIONS_ACTIVE_ROWS",
-        session_parameters={
-            "QUERY_TAG": "internal",
-        },
-    ) as mar_conn:
+        session_parameters={"QUERY_TAG": "internal"},
+    )
+    with snowflake.connector.connect(**connect_kwargs) as mar_conn:
         cursor = mar_conn.cursor()
         sql, values = construct_insert_statement_tuple(
             dict_or_model_instance=payload, table_name="PREFECT_METRICS"
@@ -524,10 +460,13 @@ class Snowflake:
         self.connection = None
         self.cursor = None
         self.snowflake_auth = None
+        self._private_key: bytes | None = None
 
     async def initialize(self):
         if self.snowflake_auth is None:
             self.snowflake_auth = await resolve_secrets(is_hippa=self.is_hippa)
+        if self._private_key is None:
+            self._private_key = await get_snowflake_private_key()
 
         self._create_connection()
 
@@ -535,14 +474,14 @@ class Snowflake:
         if self.connection:
             self.connection.close()
 
-        if self.snowflake_auth is None:
+        if self.snowflake_auth is None or self._private_key is None:
             raise SkillException
 
         self.connection = snowflake.connector.connect(
             user=self.snowflake_auth.user,
-            password=self.snowflake_auth.password,
             account=self.snowflake_auth.account,
             warehouse=self.snowflake_auth.warehouse,
+            private_key=self._private_key,
             database=self.database,
             schema=self.schema,
             session_parameters={"QUERY_TAG": self.session},

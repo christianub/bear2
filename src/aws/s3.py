@@ -79,7 +79,6 @@ async def pull_from_s3(aws_auth: AWSAuth, config: dict):
 
     @dataclass
     class CustomerConfig:
-        f_number: str
         bucket: str
         path_prefix: str
         

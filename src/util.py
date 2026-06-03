@@ -2,9 +2,8 @@ import inspect
 import subprocess
 import sys
 import types
-import uuid
 from dataclasses import fields, is_dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from functools import wraps
 from json import dump
 from os import path, remove
@@ -12,7 +11,6 @@ from pathlib import Path
 from typing import Any, Type, Union
 
 from pandas import DataFrame
-from pydantic import BaseModel, Field
 from pydantic._internal._model_construction import ModelMetaclass  # type: ignore
 from sendgrid import SendGridAPIClient
 from sendgrid.helpers.mail import (
@@ -236,24 +234,6 @@ def clean_duplicates_with_list_cols(df: DataFrame) -> DataFrame:
         df.loc[:, col] = df[col].apply(eval)
 
     return df
-
-
-def utc_now_iso():
-    return datetime.now(timezone.utc).isoformat()
-
-
-def generate_uuid():
-    return str(uuid.uuid4())
-
-
-class MARRecord(BaseModel):
-    f_number: str
-    api: str
-    inserted_at: Union[datetime, str] = Field(default_factory=utc_now_iso)
-    inserted_count: int
-    updated_count: int
-    table_name: str
-    id: str = Field(default_factory=generate_uuid)
 
 
 def construct_insert_statement_tuple(

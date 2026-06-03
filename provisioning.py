@@ -14,8 +14,7 @@ from src.credentials import Customer, format_credentials_payload
 from src.flow_params_api import FlowParamsAPI
 from src.provisioning_utils import (
     construct_create_table_statement_from_pydantic_model,
-    provision_fnumber_schema,
-    seed_api_mar,
+    provision_database_schema,
 )
 
 load_dotenv(override=True)
@@ -38,16 +37,10 @@ class Provisioning:
             Model=Model, table_name=table_name, override=table_name_lower_override
         )
 
-    def provision_fnum_schema(self, f_number: str, api_name: str, is_hippa: bool):
-        asyncio.run(provision_fnumber_schema(f_number=f_number, api_name=api_name, is_hippa=is_hippa))
-
-    def seed_mar(self, tables: list[str], api: str, f_number: str, is_hippa: bool, use_f_num_db: bool):
+    def provision_database(self, database: str, api_name: str, is_hippa: bool):
         asyncio.run(
-            seed_api_mar(
-                tables=tables, api=api, f_number=f_number, is_hippa=is_hippa, use_f_num_db=use_f_num_db
-            )
+            provision_database_schema(database=database, api_name=api_name, is_hippa=is_hippa)
         )
-
 
 if __name__ == "__main__":
     x_api_key = getenv("BC_KEY")
@@ -55,7 +48,7 @@ if __name__ == "__main__":
         raise ValueError("BC_KEY required")
 
     fp_api = FlowParamsAPI(x_api_key=x_api_key)
-    f_number = "F001226"
+    database = "INSTANTGMP"
     cron = "0 5 * * *"
     is_hippa = False
 
@@ -73,8 +66,5 @@ if __name__ == "__main__":
     print(f"create response: {res}")
 
     provision = Provisioning()
-    provision.provision_fnum_schema(f_number=f_number, api_name=API, is_hippa=is_hippa)
-    provision.seed_mar(
-        tables=["table1", "table2"], api=API, is_hippa=False, use_f_num_db=True, f_number=f_number
-    )
+    provision.provision_database(database=database, api_name=API, is_hippa=is_hippa)
     print("finished")

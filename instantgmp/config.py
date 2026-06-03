@@ -10,6 +10,4 @@ class Auth(BaseModel):
 
 class FlowParams(BaseModel):
     """Whatever the shape of the flow params is should be defined here."""
-
-    f_number: str
     auth: Auth

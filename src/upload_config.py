@@ -38,7 +38,6 @@ class UploadConfig:
 
 
     api_name: str
-    f_number: str
 
     date_partition: Optional[str] = None
     table: Optional[str] = None
@@ -59,5 +58,5 @@ class UploadConfig:
 
     def __post_init__(self):
         if self.schema_name is None:
-            self.schema_name = f"{self.api_name}_{self.f_number}"
+            self.schema_name = self.api_name.lower()
 
