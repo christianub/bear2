@@ -1,8 +1,11 @@
-from instantgmp.deploy import run_instant_gmp
-from instantgmp.config import FlowParams
+import asyncio
+
 # from prefect import flow
 from prefect.blocks.system import Secret
-import asyncio
+
+from instantgmp.config import FlowParams
+from instantgmp.deploy import run_instant_gmp
+
 
 # @flow
 def run():
@@ -12,5 +15,3 @@ def run():
     asyncio.run(run_instant_gmp(flow_params=flow_params))
 
 
-if __name__ == "__main__":
-    run()

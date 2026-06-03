@@ -87,17 +87,17 @@ async def run_instant_gmp(flow_params: FlowParams):
     ]
     batch_size = 100
     usage_results = []
-    # for i in range(0, len(inventory_receipt_numbers), batch_size):
-    #     batch = inventory_receipt_numbers[i : i + batch_size]
-    #     inventory_usage_tasks = []
-    #     for num in batch:
-    #         call_inventory_usage_task = asyncio.create_task(
-    #             call_inventory_usage(auth=flow_params.auth, receipt_number=num)
-    #         )
-    #         inventory_usage_tasks.append(call_inventory_usage_task)
-    #     raw_results = await asyncio.gather(*inventory_usage_tasks)
-    #     for result in raw_results:
-    #         usage_results.extend(result)
+    for i in range(0, len(inventory_receipt_numbers), batch_size):
+        batch = inventory_receipt_numbers[i : i + batch_size]
+        inventory_usage_tasks = []
+        for num in batch:
+            call_inventory_usage_task = asyncio.create_task(
+                call_inventory_usage(auth=flow_params.auth, receipt_number=num)
+            )
+            inventory_usage_tasks.append(call_inventory_usage_task)
+        raw_results = await asyncio.gather(*inventory_usage_tasks)
+        for result in raw_results:
+            usage_results.extend(result)
 
     # Validating data with Pydantic models
     materials_query = [MaterialsQuery(**item).model_dump() for item in query_results[0]]
